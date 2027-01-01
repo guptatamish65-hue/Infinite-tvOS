@@ -1,19 +1,20 @@
 import TVServices
 import Foundation
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Top Shelf.
+// -----------------------------------------------------------------------------
+// Top Shelf provider for Infinite.
 //
-//  The extension reads the content the app wrote into the shared container and
-//  turns it into the carousel you see above every other app on the home screen.
-//  Without an App Group entitlement (personal Apple Developer teams cannot use
-//  them) it falls back to the sample bundled inside the extension, so the shelf
-//  still renders — it just does not follow your history.
-//
-//  Enabling the live shelf is one line in project.yml:
-//      CODE_SIGN_ENTITLEMENTS: InfiniteTopShelf/InfiniteTopShelf.entitlements
-//  plus an App Group called group.com.infinite.tv on both targets.
-// ─────────────────────────────────────────────────────────────────────────────
+// API notes (these are what the first CI build tripped on):
+//  - TVTopShelfContentProvider is a class; its entry point is
+//    loadTopShelfContent(completionHandler:). There is no
+//    topShelfContent(completionHandler:), hence "method does not override".
+//  - Items take an image URL, not a UIImage: TVServices fetches the image, so
+//    this file must not import UIKit.
+//  - TVTopShelfItem has no usable init() and identifier is read-only:
+//    use TVTopShelfSectionedItem(identifier:).
+//  - Sectioned content only accepts
+//    TVTopShelfItemCollection<TVTopShelfSectionedItem>.
+// -----------------------------------------------------------------------------
 
 struct ShelfItem: Codable {
     var id: String
@@ -31,27 +32,29 @@ struct ShelfContent: Codable {
 
 final class TopShelfProvider: TVTopShelfContentProvider {
 
-    override func topShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
+    override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
         let content = loadContent()
-        guard !content.items.isEmpty else {
+
+        let items: [TVTopShelfSectionedItem] = content.items.compactMap { makeItem($0) }
+        guard !items.isEmpty else {
             completionHandler(nil)
             return
         }
 
-        let collection = TVTopShelfItemCollection(items: content.items.compactMap { makeItem($0) })
-        collection.title = "Continue watching"
+        let row = TVTopShelfItemCollection(items: items)
+        row.title = "Continue watching"
 
-        let sectioned = TVTopShelfSectionedContent(sections: [collection])
-        completionHandler(sectioned)
+        completionHandler(TVTopShelfSectionedContent(sections: [row]))
     }
 
-    private func makeItem(_ entry: ShelfItem) -> TVTopShelfItem? {
-        let item = TVTopShelfItem()
-        item.identifier = entry.id
+    private func makeItem(_ entry: ShelfItem) -> TVTopShelfSectionedItem? {
+        let item = TVTopShelfSectionedItem(identifier: entry.id)
         item.title = entry.title
-        if let image = artwork(for: entry) {
-            item.setImage(image, for: .screenScale1x)
-            item.setImage(image, for: .screenScale2x)
+
+        // 16:9 stills suit a "continue watching" row. For 2:3 posters add:
+        //     item.imageShape = .poster
+        if let url = artworkURL(for: entry) {
+            item.imageURL = url
         }
         if let url = URL(string: entry.deepLink) {
             item.displayAction = TVTopShelfAction(url: url)
@@ -60,24 +63,24 @@ final class TopShelfProvider: TVTopShelfContentProvider {
         return item
     }
 
-    private func artwork(for entry: ShelfItem) -> UIImage? {
-        // a file URL in the shared container wins; otherwise the bundled sample
+    // TVServices wants a URL it can fetch itself. A file URL inside the shared
+    // container is fine, and so is the sample bundled with the extension.
+    private func artworkURL(for entry: ShelfItem) -> URL? {
         if let url = URL(string: entry.imageURL), url.isFileURL,
-           let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
-            return image
+           FileManager.default.fileExists(atPath: url.path) {
+            return url
         }
         for index in 1...3 {
             if let path = Bundle(for: TopShelfProvider.self)
-                .path(forResource: "shelf-\(index)", ofType: "jpg"),
-               let image = UIImage(contentsOfFile: path) {
-                return image
+                .path(forResource: "shelf-\(index)", ofType: "jpg") {
+                return URL(fileURLWithPath: path)
             }
         }
         return nil
     }
 
     private func loadContent() -> ShelfContent {
-        // 1 · shared container (live)
+        // 1 - shared container (live)
         if let container = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: "group.com.infinite.tv") {
             let url = container.appendingPathComponent("topshelf.json")
@@ -86,7 +89,7 @@ final class TopShelfProvider: TVTopShelfContentProvider {
                 return decoded
             }
         }
-        // 2 · bundled sample
+        // 2 - bundled sample
         if let path = Bundle(for: TopShelfProvider.self).path(forResource: "Content", ofType: "json"),
            let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
            let decoded = try? JSONDecoder().decode(ShelfContent.self, from: data) {
