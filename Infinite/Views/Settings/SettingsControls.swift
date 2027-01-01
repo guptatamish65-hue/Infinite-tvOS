@@ -218,7 +218,7 @@ struct SliderControl: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.14)).frame(height: 6)
                     Capsule().fill(Theme.current.accent)
-                        .frame(width: geo.size.width * CGFloat((value - min) / max(1, (max - min))),
+                        .frame(width: geo.size.width * CGFloat((value - min) / Swift.max(1, (max - min))),
                                height: 6)
                 }
                 .frame(maxHeight: .infinity)

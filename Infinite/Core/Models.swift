@@ -39,9 +39,9 @@ struct MediaItem: Identifiable, Codable, Hashable {
     var studioID: String? = nil
     var castIDs: [String] = []
     var certification: String? = nil
+    var badges: [String] = []                // "4K", "HDR", "Dolby Vision", "Atmos"
     var progress: Double? = nil              // 0…1 for continue-watching
     var resumeEpisodeID: String? = nil
-    var badges: [String] = []                // "4K", "HDR", "Dolby Vision", "Atmos"
     var isNew: Bool = false
     var imdbID: String? = nil                // filled by your proxy if it has one
     var externalIDs: [String: String] = [:]  // "tmdb": "603", "imdb": "tt1234567", …

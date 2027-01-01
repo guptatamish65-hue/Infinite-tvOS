@@ -288,13 +288,6 @@ struct ScrubBar: View {
                     .shadow(color: .black.opacity(0.4), radius: 6)
             }
             .frame(height: 16)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onEnded { value in
-                        vm.seek(to: Double(value.location.x / w) * vm.duration)
-                    }
-            )
         }
         .frame(height: 16)
     }
