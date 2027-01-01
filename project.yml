@@ -1,0 +1,83 @@
+name: Infinite
+options:
+  bundleIdPrefix: com.infinite
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  minimumXcodeGenVersion: "2.38.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "3"          # 3 = Apple TV
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""                  # filled by CI on the signed workflow
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    GENERATE_INFOPLIST_FILE: NO
+    CLANG_ENABLE_MODULES: YES
+    ENABLE_BITCODE: NO
+
+targets:
+  Infinite:
+    type: application
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Infinite
+        excludes:
+          - "Resources/Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.infinite.tv
+        PRODUCT_NAME: Infinite
+        INFOPLIST_FILE: Infinite/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_EMIT_LOC_STRINGS: YES
+    dependencies:
+      - target: InfiniteTopShelf
+        embed: true
+        codeSign: true
+
+  InfiniteTopShelf:
+    type: app-extension
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: InfiniteTopShelf
+        excludes:
+          - "Info.plist"
+          - "InfiniteTopShelf.entitlements"
+    dependencies:
+      - sdk: TVServices.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.infinite.tv.topshelf
+        PRODUCT_NAME: InfiniteTopShelf
+        INFOPLIST_FILE: InfiniteTopShelf/Info.plist
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # OPTIONAL — enable App Groups for a live, dynamic Top Shelf.
+        # Personal (free) Apple Developer teams cannot use App Groups; leave commented out
+        # and the extension serves the bundled Content.json sample instead.
+        # CODE_SIGN_ENTITLEMENTS: InfiniteTopShelf/InfiniteTopShelf.entitlements
+
+schemes:
+  Infinite:
+    build:
+      targets:
+        Infinite: all
+        InfiniteTopShelf: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+    profile:
+      config: Release
+    analyze:
+      config: Debug

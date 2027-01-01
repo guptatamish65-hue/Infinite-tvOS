@@ -1,0 +1,27 @@
+{
+  "mode": "Carousel",
+  "rotationSeconds": 8,
+  "items": [
+    {
+      "id": "outer-light",
+      "title": "Outer Light",
+      "subtitle": "New this week",
+      "imageURL": "",
+      "deepLink": "infinite://title/outer-light"
+    },
+    {
+      "id": "halcyon",
+      "title": "Halcyon",
+      "subtitle": "Season 2 \u00b7 continue",
+      "imageURL": "",
+      "deepLink": "infinite://title/halcyon"
+    },
+    {
+      "id": "quiet-orbit",
+      "title": "The Quiet Orbit",
+      "subtitle": "S2 E5 \u00b7 29 min left",
+      "imageURL": "",
+      "deepLink": "infinite://title/quiet-orbit"
+    }
+  ]
+}

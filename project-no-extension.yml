@@ -1,0 +1,68 @@
+name: Infinite
+# ─────────────────────────────────────────────────────────────────────────────
+#  APP-ONLY SPEC.
+#  Produces the same app with no Top Shelf extension inside it.
+#
+#  Use this only if your signing service cannot sign nested bundles
+#  (Payload/Infinite.app/PlugIns/InfiniteTopShelf.appex). You lose the Apple TV
+#  home-screen shelf; the static Top Shelf artwork still comes from the asset
+#  catalogue, so the app tile and its banner still look right.
+#
+#  Build it with:  xcodegen generate --spec project-no-extension.yml
+#  or set PROJECT_SPEC=project-no-extension.yml in Codemagic.
+# ─────────────────────────────────────────────────────────────────────────────
+options:
+  bundleIdPrefix: com.infinite
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  minimumXcodeGenVersion: "2.38.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "3"          # 3 = Apple TV
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""                  # filled by CI on the signed workflow
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    GENERATE_INFOPLIST_FILE: NO
+    CLANG_ENABLE_MODULES: YES
+    ENABLE_BITCODE: NO
+
+targets:
+  Infinite:
+    type: application
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Infinite
+        excludes:
+          - "Resources/Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.infinite.tv
+        PRODUCT_NAME: Infinite
+        INFOPLIST_FILE: Infinite/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_EMIT_LOC_STRINGS: YES
+    # (extension target deliberately omitted — see project-no-extension.yml)
+
+schemes:
+  Infinite:
+    build:
+      targets:
+        Infinite: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+    profile:
+      config: Release
+    analyze:
+      config: Debug

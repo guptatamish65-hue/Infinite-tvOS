@@ -1,0 +1,212 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Infinite — Apple TV (tvOS)  ·  Codemagic CI
+#
+#  TWO WORKFLOWS
+#   1. tvos-unsigned  → always works, no Apple account needed. Produces an
+#                       unsigned .app + .zip so you can prove the project builds.
+#   2. tvos-signed    → installable .ipa for your Apple TV. Needs an env group
+#                       named "infinite_signing" with your App Store Connect key
+#                       and a distribution/development certificate.
+#
+#  Codemagic setup (2 minutes)
+#   • Add this repo in Codemagic → Applications → Add application.
+#   • It auto-detects codemagic.yaml.
+#   • For the signed workflow only:
+#       App settings → Environment variables → create group "infinite_signing"
+#       and add:  APP_STORE_CONNECT_ISSUER_ID
+#                 APP_STORE_CONNECT_KEY_IDENTIFIER
+#                 APP_STORE_CONNECT_PRIVATE_KEY      (the .p8 contents)
+#                 CERTIFICATE_PRIVATE_KEY            (RSA key for your .p12)
+#       then upload your Apple Distribution .p12 under Code signing identities.
+#   • tvOS has no simulator on CI worth using; the workflow builds for
+#     `generic/platform=tvOS` which is what you want for a device install.
+# ─────────────────────────────────────────────────────────────────────────────
+
+definitions:
+  shared_env: &shared_env
+    groups:
+      - infinite_signing            # ignored by the unsigned workflow if missing
+    vars:
+      XCODE_PROJECT: "Infinite.xcodeproj"
+      SCHEME: "Infinite"
+      # project.yml ships the app + the Top Shelf extension.
+      # If your signing service rejects nested bundles, switch this to
+      # "project-no-extension.yml" and rebuild — nothing else changes.
+      PROJECT_SPEC: "project.yml"
+      BUNDLE_ID: "com.infinite.tv"
+      EXT_BUNDLE_ID: "com.infinite.tv.topshelf"
+      TEAM_ID: ""                   # ← optional: put your 10-char Team ID here
+
+workflows:
+  # ── 1 · Build proof, no signing ────────────────────────────────────────────
+  tvos-unsigned:
+    name: Infinite tvOS · unsigned build
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 16.2
+      vars:
+        XCODE_PROJECT: "Infinite.xcodeproj"
+        SCHEME: "Infinite"
+        PROJECT_SPEC: "project.yml"   # ← "project-no-extension.yml" for 3rd-party signers
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: "*"
+          include: true
+    scripts:
+      - name: Toolchain
+        script: |
+          set -e
+          xcodebuild -version
+          swift --version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+      - name: Generate Xcode project
+        script: |
+          set -e
+          xcodegen generate --spec "$PROJECT_SPEC"
+          ls -la
+      - name: Build (Release, unsigned archive)
+        script: |
+          set -e
+          mkdir -p build
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -archivePath build/Infinite.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -quiet
+      - name: Inspect the bundle (what a sideloader will see)
+        script: |
+          set -e
+          APP="build/Infinite.xcarchive/Products/Applications/Infinite.app"
+          test -d "$APP" || { echo "No app bundle produced"; exit 1; }
+          echo "── structure ───────────────────────────────────────────"
+          find "$APP" -maxdepth 2 -not -path "*/_CodeSignature/*" | sort
+          echo "── identity ────────────────────────────────────────────"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier"       "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion"          "$APP/Info.plist"
+          echo -n "MinimumOSVersion: "; /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist" 2>/dev/null || echo "(from build setting)"
+          echo "── architectures (must include arm64) ─────────────────"
+          lipo -archs "$APP/Infinite"
+          if [ -d "$APP/PlugIns" ]; then
+            echo "── embedded extension ────────────────────────────────"
+            for x in "$APP"/PlugIns/*.appex; do
+              echo "$x"; lipo -archs "$x/$(basename "$x" .appex)"
+            done
+          else
+            echo "no PlugIns — app-only build (fine for any signer)"
+          fi
+          echo "── signature (should be ad-hoc or absent) ─────────────"
+          codesign -dv "$APP" 2>&1 | head -6 || echo "unsigned (expected)"
+      - name: Package app bundle
+        script: |
+          set -e
+          APP="build/Infinite.xcarchive/Products/Applications/Infinite.app"
+          test -d "$APP" || { echo "No app bundle produced"; exit 1; }
+          # Payload/ layout so the result is a valid (unsigned) .ipa for inspection
+          rm -rf build/Payload && mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry Infinite-tvOS-unsigned.ipa Payload)
+          (cd build && ditto -c -k --sequesterRsrc --keepParent "$APP" Infinite-tvOS-unsigned.zip)
+          du -sh build/Infinite-tvOS-unsigned.*
+    artifacts:
+      - build/Infinite-tvOS-unsigned.ipa
+      - build/Infinite-tvOS-unsigned.zip
+      - build/Infinite.xcarchive
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      email:
+        recipients:
+          - you@example.com          # ← replace (or delete this block)
+        notify:
+          success: true
+          failure: true
+
+  # ── 2 · Signed, installable .ipa ───────────────────────────────────────────
+  tvos-signed:
+    name: Infinite tvOS · signed .ipa
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    integrations:
+      app_store_connect: InfiniteASC      # ← create this integration in Codemagic
+    environment:
+      <<: *shared_env
+      xcode: 16.2
+      ios_signing:
+        distribution_type: development    # development | ad_hoc | app_store
+        bundle_identifier: com.infinite.tv
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "v*"
+          include: true
+    scripts:
+      - name: Toolchain
+        script: |
+          set -e
+          xcodebuild -version
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate Xcode project
+        script: |
+          set -e
+          xcodegen generate --spec "$PROJECT_SPEC"
+      - name: Fetch signing files (creates the certificate + profiles if needed)
+        script: |
+          set -e
+          # --type DEVELOPMENT = installable on your own Apple TV via Xcode / Configurator / Sideloadly
+          # --create          = let Codemagic mint the certificate from your ASC key
+          # If your plan/App Store Connect rejects --platform TVOS, drop just that flag.
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type DEVELOPMENT --platform TVOS --create \
+            --certificate-key=@env:CERTIFICATE_PRIVATE_KEY
+          app-store-connect fetch-signing-files "$EXT_BUNDLE_ID" \
+            --type DEVELOPMENT --platform TVOS --create \
+            --certificate-key=@env:CERTIFICATE_PRIVATE_KEY
+          xcode-project use-profiles
+          xcodebuild -project "$XCODE_PROJECT" -scheme "$SCHEME" -showBuildSettings \
+            | grep -E "CODE_SIGN|PROVISIONING" | head -20
+      - name: Archive
+        script: |
+          set -e
+          mkdir -p build
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -archivePath build/Infinite.xcarchive \
+            archive \
+            -quiet
+      - name: Export .ipa
+        script: |
+          set -e
+          xcodebuild -exportArchive \
+            -archivePath build/Infinite.xcarchive \
+            -exportPath build/export \
+            -exportOptionsPlist ci/ExportOptions.plist \
+            -quiet
+          cd build/export && for f in *.ipa; do mv "$f" "Infinite-tvOS.ipa" 2>/dev/null || true; done
+          ls -la build/export
+    artifacts:
+      - build/export/*.ipa
+      - build/Infinite.xcarchive
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      email:
+        recipients:
+          - you@example.com          # ← replace
+        notify:
+          success: true
+          failure: false
