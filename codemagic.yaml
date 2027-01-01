@@ -147,7 +147,7 @@ workflows:
           rm -rf build/Payload && mkdir -p build/Payload
           cp -R "$APP" build/Payload/
           (cd build && zip -qry Infinite-tvOS-unsigned.ipa Payload)
-          (cd build && ditto -c -k --sequesterRsrc --keepParent "$APP" Infinite-tvOS-unsigned.zip)
+          ditto -c -k --sequesterRsrc --keepParent "$APP" build/Infinite-tvOS-unsigned.zip
           du -sh build/Infinite-tvOS-unsigned.*
     artifacts:
       - build/Infinite-tvOS-unsigned.ipa
