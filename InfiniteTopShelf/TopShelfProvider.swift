@@ -51,10 +51,11 @@ final class TopShelfProvider: TVTopShelfContentProvider {
         let item = TVTopShelfSectionedItem(identifier: entry.id)
         item.title = entry.title
 
-        // 16:9 stills suit a "continue watching" row. For 2:3 posters add:
-        //     item.imageShape = .poster
+        // Our bundled stills are 1600x900; use .poster for 2:3 artwork.
+        item.imageShape = .hdtv
         if let url = artworkURL(for: entry) {
-            item.imageURL = url
+            // imageURL is a getter (imageURL(for:)); the setter is setImageURL.
+            item.setImageURL(url, for: .screenScale2x)
         }
         if let url = URL(string: entry.deepLink) {
             item.displayAction = TVTopShelfAction(url: url)
