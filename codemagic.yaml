@@ -35,7 +35,12 @@ definitions:
       PROJECT_SPEC: "project.yml"
       BUNDLE_ID: "com.infinite.tv"
       EXT_BUNDLE_ID: "com.infinite.tv.topshelf"
-      TEAM_ID: ""                   # ← optional: put your 10-char Team ID here
+      # TEAM_ID is deliberately NOT declared here. Codemagic rejects an
+      # empty-string env var ("ensure this value has at least 1 characters"),
+      # and nothing in these scripts needs it. If you ever switch to the
+      # Apple-signed workflow, add TEAM_ID to the "infinite_signing" env group
+      # in the Codemagic UI instead of hardcoding it in this file.
+      APP_NAME: "Infinite"
 
 workflows:
   # ── 1 · Build proof, no signing ────────────────────────────────────────────
@@ -65,6 +70,30 @@ workflows:
             brew install xcodegen
           fi
           xcodegen --version
+      # Fallback: if the repo only carries the source ZIP (because uploading
+      # folders to github.com was not possible), unpack it here. No-op when
+      # Infinite/ is already present, so it is safe to leave in forever.
+      - name: Unpack sources (only if the repo holds the ZIP)
+        script: |
+          set -e
+          if [ -d Infinite ]; then
+            echo "Sources already in the repo — nothing to unpack."
+            exit 0
+          fi
+          ZIP=$(ls -1 Infinite-tvOS-repo*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: no Infinite/ folder and no Infinite-tvOS-repo*.zip in the repo."
+            exit 1
+          fi
+          echo "Unpacking $ZIP"
+          unzip -q "$ZIP" -d .
+          if [ ! -d Infinite ] && [ -d Infinite-tvOS-repo ]; then
+            echo "Zip had a top-level folder — flattening."
+            cp -R Infinite-tvOS-repo/. .
+          fi
+          test -d Infinite || { echo "ERROR: unpacked, but still no Infinite/"; exit 1; }
+          echo "Sources ready: $(find Infinite -name '*.swift' | wc -l | tr -d ' ') Swift files"
+
       - name: Generate Xcode project
         script: |
           set -e
@@ -125,13 +154,6 @@ workflows:
       - build/Infinite-tvOS-unsigned.zip
       - build/Infinite.xcarchive
       - /tmp/xcodebuild_logs/*.log
-    publishing:
-      email:
-        recipients:
-          - you@example.com          # ← replace (or delete this block)
-        notify:
-          success: true
-          failure: true
 
   # ── 2 · Signed, installable .ipa ───────────────────────────────────────────
   tvos-signed:
@@ -158,6 +180,30 @@ workflows:
           set -e
           xcodebuild -version
           command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+      # Fallback: if the repo only carries the source ZIP (because uploading
+      # folders to github.com was not possible), unpack it here. No-op when
+      # Infinite/ is already present, so it is safe to leave in forever.
+      - name: Unpack sources (only if the repo holds the ZIP)
+        script: |
+          set -e
+          if [ -d Infinite ]; then
+            echo "Sources already in the repo — nothing to unpack."
+            exit 0
+          fi
+          ZIP=$(ls -1 Infinite-tvOS-repo*.zip 2>/dev/null | head -1 || true)
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: no Infinite/ folder and no Infinite-tvOS-repo*.zip in the repo."
+            exit 1
+          fi
+          echo "Unpacking $ZIP"
+          unzip -q "$ZIP" -d .
+          if [ ! -d Infinite ] && [ -d Infinite-tvOS-repo ]; then
+            echo "Zip had a top-level folder — flattening."
+            cp -R Infinite-tvOS-repo/. .
+          fi
+          test -d Infinite || { echo "ERROR: unpacked, but still no Infinite/"; exit 1; }
+          echo "Sources ready: $(find Infinite -name '*.swift' | wc -l | tr -d ' ') Swift files"
+
       - name: Generate Xcode project
         script: |
           set -e
@@ -203,10 +249,3 @@ workflows:
       - build/export/*.ipa
       - build/Infinite.xcarchive
       - /tmp/xcodebuild_logs/*.log
-    publishing:
-      email:
-        recipients:
-          - you@example.com          # ← replace
-        notify:
-          success: true
-          failure: false
